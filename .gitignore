@@ -1,0 +1,35 @@
+# Terraform
+terraform/.terraform/
+# terraform/.terraform.lock.hcl is intentionally committed for reproducible provider versions
+*.tfstate
+*.tfstate.backup
+*.tfstate.lock.info
+tfplan
+terraform/terraform.tfvars
+
+# Ansible
+ansible/inventory/hosts.ini
+
+# Packer
+packer/packer-manifest.json
+packer/.packer.d/
+
+# SSH keys
+*.pem
+*.key
+
+# Environment
+.env
+.env.*
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

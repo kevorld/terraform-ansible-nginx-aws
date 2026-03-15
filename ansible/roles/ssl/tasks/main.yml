@@ -1,0 +1,26 @@
+---
+- name: Ensure SSL certificate directory exists
+  ansible.builtin.file:
+    path: "{{ ssl_cert_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Generate self-signed TLS certificate (idempotent)
+  ansible.builtin.command:
+    cmd: >
+      openssl req -x509 -nodes
+      -days {{ ssl_days }}
+      -newkey rsa:{{ ssl_bits }}
+      -keyout {{ ssl_key_file }}
+      -out {{ ssl_cert_file }}
+      -subj "/C=AU/ST=NSW/L=Sydney/O=EMS/CN={{ ssl_cn }}"
+    creates: "{{ ssl_cert_file }}"
+
+- name: Restrict private key permissions
+  ansible.builtin.file:
+    path: "{{ ssl_key_file }}"
+    owner: root
+    group: root
+    mode: "0600"

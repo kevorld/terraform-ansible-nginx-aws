@@ -1,0 +1,17 @@
+---
+- name: Configure nginx + HTTPS SCADA dashboard
+  hosts: "{{ target_hosts | default('web') }}"
+  become: true
+
+  vars:
+    ssl_cert_dir:  /etc/nginx/ssl
+    ssl_cert_file: /etc/nginx/ssl/nginx.crt
+    ssl_key_file:  /etc/nginx/ssl/nginx.key
+    web_root:      /var/www/html
+    ssl_cn:        "{{ ansible_host }}"   # override with --extra-vars ssl_cn=<EIP>
+    ssl_days:      365
+    ssl_bits:      2048
+
+  roles:
+    - ssl
+    - nginx

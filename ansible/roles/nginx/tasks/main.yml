@@ -1,0 +1,62 @@
+---
+- name: Install nginx
+  ansible.builtin.dnf:
+    name: nginx
+    state: present
+
+- name: Ensure web root directory exists
+  ansible.builtin.file:
+    path: "{{ web_root }}"
+    state: directory
+    owner: nginx
+    group: nginx
+    mode: "0755"
+
+- name: Deploy SCADA dashboard index.html
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../web/index.html"
+    dest: "{{ web_root }}/index.html"
+    owner: nginx
+    group: nginx
+    mode: "0644"
+  notify: reload nginx
+
+- name: Deploy main nginx configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "nginx -t -c %s"
+  notify: restart nginx
+
+- name: Ensure nginx conf.d directory exists
+  ansible.builtin.file:
+    path: /etc/nginx/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy SCADA virtual host configuration
+  ansible.builtin.template:
+    src: scada-vhost.conf.j2
+    dest: /etc/nginx/conf.d/scada.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart nginx
+
+- name: Enable and start nginx
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Wait for HTTPS port to be available
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: 443
+    timeout: 30
+    state: started

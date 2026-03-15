@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADMS — Energy Management System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #1a1a2e;
+    --panel:    #16213e;
+    --border:   #0f3460;
+    --normal:   #00ff88;
+    --warning:  #ffaa00;
+    --critical: #ff4444;
+    --accent:   #4fc3f7;
+    --text:     #e0e0e0;
+    --subtext:  #90a4ae;
+    --font:     'Courier New', monospace;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    min-height: 100vh;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--panel);
+    border-bottom: 2px solid var(--accent);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 { font-size: 18px; color: var(--accent); letter-spacing: 2px; }
+  header p  { font-size: 11px; color: var(--subtext); margin-top: 2px; }
+  #clock    { font-size: 14px; color: var(--normal); text-align: right; }
+  .status-bar { display: flex; gap: 16px; align-items: center; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--normal);
+                box-shadow: 0 0 6px var(--normal); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+
+  /* ── Main grid ── */
+  main {
+    display: grid;
+    grid-template-columns: 280px 1fr 280px;
+    grid-template-rows: auto auto auto;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+  }
+  .panel-title {
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+
+  /* ── Frequency gauge ── */
+  .gauge-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #gauge-svg  { width: 200px; height: 110px; }
+  #freq-value { font-size: 28px; color: var(--normal); }
+  #freq-label { font-size: 10px; color: var(--subtext); }
+  #freq-status{ font-size: 11px; letter-spacing: 1px; }
+
+  /* ── KPI cards ── */
+  .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpi {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px;
+    text-align: center;
+  }
+  .kpi .val  { font-size: 22px; color: var(--accent); }
+  .kpi .unit { font-size: 10px; color: var(--subtext); }
+  .kpi .lbl  { font-size: 10px; color: var(--subtext); margin-top: 2px; letter-spacing: .5px; }
+
+  /* ── Chart ── */
+  .chart-panel { grid-column: 2; }
+  .chart-wrap  { height: 200px; position: relative; }
+
+  /* ── Alarms ── */
+  .alarm-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+  .alarm {
+    display: flex; align-items: flex-start; gap: 8px;
+    background: var(--bg); border-radius: 4px; padding: 6px 8px;
+    border-left: 3px solid var(--subtext);
+    font-size: 11px;
+  }
+  .alarm.critical { border-color: var(--critical); }
+  .alarm.warning  { border-color: var(--warning);  }
+  .alarm.normal   { border-color: var(--normal);   }
+  .alarm .icon    { font-size: 14px; flex-shrink: 0; }
+  .alarm .body .ts{ color: var(--subtext); font-size: 10px; }
+  .alarm .body .msg{ margin-top: 2px; }
+  .alarm .pri { font-size: 10px; border-radius: 3px; padding: 1px 5px; margin-left: auto; flex-shrink:0; }
+  .alarm.critical .pri { background: rgba(255,68,68,.2); color: var(--critical); }
+  .alarm.warning  .pri { background: rgba(255,170,0,.2); color: var(--warning);  }
+  .alarm.normal   .pri { background: rgba(0,255,136,.15);color: var(--normal);   }
+
+  /* ── Topology (full width) ── */
+  .topology { grid-column: 1 / -1; }
+  #topo-svg { width: 100%; height: 260px; }
+
+  /* ── DER table ── */
+  .der-panel { grid-column: 1 / 3; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { color: var(--accent); text-align: left; padding: 4px 8px;
+       border-bottom: 1px solid var(--border); font-weight: normal; letter-spacing: .5px; }
+  td { padding: 5px 8px; border-bottom: 1px solid rgba(15,52,96,.5); }
+  tr:hover td { background: rgba(15,52,96,.3); }
+  .badge { font-size: 10px; border-radius: 10px; padding: 2px 8px; }
+  .badge-ok      { background: rgba(0,255,136,.15); color: var(--normal);   border: 1px solid rgba(0,255,136,.3); }
+  .badge-warn    { background: rgba(255,170,0,.15);  color: var(--warning);  border: 1px solid rgba(255,170,0,.3); }
+  .badge-fault   { background: rgba(255,68,68,.15);  color: var(--critical); border: 1px solid rgba(255,68,68,.3); }
+  .badge-standby { background: rgba(79,195,247,.1);  color: var(--accent);   border: 1px solid rgba(79,195,247,.3); }
+
+  /* ── Interchange ── */
+  .interchange-panel { grid-column: 3; }
+  .ichange-row { display: flex; justify-content: space-between; align-items: center;
+                 padding: 6px 0; border-bottom: 1px solid rgba(15,52,96,.5); font-size: 12px; }
+  .ichange-row:last-child { border-bottom: none; }
+  .ichange-delta { font-size: 10px; }
+  .pos { color: var(--normal); }
+  .neg { color: var(--critical); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>&#9889; ADMS · ENERGY MANAGEMENT SYSTEM</h1>
+    <p>Energy Management System &middot; AWS ap-southeast-2</p>
+  </div>
+  <div class="status-bar">
+    <div class="status-dot"></div>
+    <span style="color:var(--normal);font-size:11px">SCADA ONLINE</span>
+    <div id="clock"></div>
+  </div>
+</header>
+
+<main>
+
+  <!-- Col 1 Row 1: Frequency Gauge -->
+  <div class="panel">
+    <div class="panel-title">System Frequency</div>
+    <div class="gauge-wrap">
+      <svg id="gauge-svg" viewBox="0 0 200 110">
+        <!-- Background arc -->
+        <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#0f3460" stroke-width="14" stroke-linecap="round"/>
+        <!-- Coloured arc -->
+        <path id="gauge-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#00ff88" stroke-width="14"
+              stroke-linecap="round" stroke-dasharray="251" stroke-dashoffset="0"
+              style="transition: stroke-dashoffset .8s ease, stroke .4s ease"/>
+        <!-- Needle -->
+        <line id="gauge-needle" x1="100" y1="100" x2="100" y2="28"
+              stroke="#e0e0e0" stroke-width="2" stroke-linecap="round"
+              style="transform-origin:100px 100px; transform:rotate(0deg); transition:transform .8s ease"/>
+        <circle cx="100" cy="100" r="5" fill="#4fc3f7"/>
+        <!-- Scale labels -->
+        <text x="14"  y="108" fill="#90a4ae" font-size="9">49.7</text>
+        <text x="88"  y="20"  fill="#90a4ae" font-size="9">50.0</text>
+        <text x="170" y="108" fill="#90a4ae" font-size="9">50.3</text>
+      </svg>
+      <div id="freq-value">50.00</div>
+      <div id="freq-label">Hz</div>
+      <div id="freq-status" style="color:var(--normal)">&#9679; NOMINAL</div>
+    </div>
+  </div>
+
+  <!-- Col 2 Row 1: Chart -->
+  <div class="panel chart-panel">
+    <div class="panel-title">Real-Time Load vs. Generation (MW)</div>
+    <div class="chart-wrap">
+      <canvas id="chart"></canvas>
+    </div>
+  </div>
+
+  <!-- Col 3 Row 1: Alarms -->
+  <div class="panel">
+    <div class="panel-title">Active Alarms <span id="alarm-count" style="color:var(--critical)"></span></div>
+    <div class="alarm-list">
+      <div class="alarm critical">
+        <span class="icon">&#128308;</span>
+        <div class="body">
+          <div class="ts">09:42:17 AEST</div>
+          <div class="msg">Zone 4 — Islanding detected, CB-447 open</div>
+        </div>
+        <span class="pri">CRIT</span>
+      </div>
+      <div class="alarm warning">
+        <span class="icon">&#128993;</span>
+        <div class="body">
+          <div class="ts">09:43:05 AEST</div>
+          <div class="msg">TX-B12 thermal limit 94% — reduce loading</div>
+        </div>
+        <span class="pri">WARN</span>
+      </div>
+      <div class="alarm warning">
+        <span class="icon">&#128993;</span>
+        <div class="body">
+          <div class="ts">09:44:31 AEST</div>
+          <div class="msg">AGC regulation deviation &gt;0.15 Hz</div>
+        </div>
+        <span class="pri">WARN</span>
+      </div>
+      <div class="alarm warning">
+        <span class="icon">&#128993;</span>
+        <div class="body">
+          <div class="ts">09:45:00 AEST</div>
+          <div class="msg">BESS-01 SOC 18% — approaching minimum</div>
+        </div>
+        <span class="pri">WARN</span>
+      </div>
+      <div class="alarm normal">
+        <span class="icon">&#128994;</span>
+        <div class="body">
+          <div class="ts">09:46:12 AEST</div>
+          <div class="msg">Wind farm WF-03 output restored to nominal</div>
+        </div>
+        <span class="pri">CLR</span>
+      </div>
+      <div class="alarm normal">
+        <span class="icon">&#128994;</span>
+        <div class="body">
+          <div class="ts">09:47:00 AEST</div>
+          <div class="msg">Scheduled maintenance SS-Alpha complete</div>
+        </div>
+        <span class="pri">CLR</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- KPI cards (below gauge) -->
+  <div class="panel">
+    <div class="panel-title">Grid KPIs</div>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="val" id="kpi-load">2847</div>
+        <div class="unit">MW</div>
+        <div class="lbl">System Load</div>
+      </div>
+      <div class="kpi">
+        <div class="val" id="kpi-gen">2914</div>
+        <div class="unit">MW</div>
+        <div class="lbl">Generation</div>
+      </div>
+      <div class="kpi">
+        <div class="val" id="kpi-reserve">387</div>
+        <div class="unit">MW</div>
+        <div class="lbl">Reserve Margin</div>
+      </div>
+      <div class="kpi">
+        <div class="val" id="kpi-der">312</div>
+        <div class="unit">MW</div>
+        <div class="lbl">DER Output</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-width topology -->
+  <div class="panel topology">
+    <div class="panel-title">Grid Topology — NEM South East Zone</div>
+    <svg id="topo-svg" viewBox="0 0 900 220">
+
+      <!-- Transmission lines -->
+      <line x1="150" y1="80"  x2="300" y2="80"  stroke="#0f3460" stroke-width="3"/>
+      <line x1="300" y1="80"  x2="450" y2="60"  stroke="#0f3460" stroke-width="3"/>
+      <line x1="300" y1="80"  x2="450" y2="130" stroke="#ffaa00" stroke-width="3" stroke-dasharray="6,3"/>
+      <line x1="450" y1="60"  x2="600" y2="80"  stroke="#0f3460" stroke-width="3"/>
+      <line x1="450" y1="130" x2="600" y2="80"  stroke="#0f3460" stroke-width="3"/>
+      <line x1="600" y1="80"  x2="750" y2="80"  stroke="#0f3460" stroke-width="3"/>
+
+      <!-- Load bus feeders -->
+      <line x1="150" y1="80"  x2="150" y2="170" stroke="#1a3a5c" stroke-width="1.5" stroke-dasharray="4,3"/>
+      <line x1="300" y1="80"  x2="300" y2="170" stroke="#1a3a5c" stroke-width="1.5" stroke-dasharray="4,3"/>
+      <line x1="450" y1="60"  x2="450" y2="170" stroke="#1a3a5c" stroke-width="1.5" stroke-dasharray="4,3"/>
+      <line x1="600" y1="80"  x2="600" y2="170" stroke="#1a3a5c" stroke-width="1.5" stroke-dasharray="4,3"/>
+
+      <!-- Generation node: SS-Alpha (green) -->
+      <rect x="110" y="55" width="80" height="50" rx="6" fill="#0d3d2e" stroke="#00ff88" stroke-width="2"/>
+      <text x="150" y="76" fill="#00ff88" font-size="10" text-anchor="middle" font-family="monospace">SS-ALPHA</text>
+      <text x="150" y="90" fill="#00ff88" font-size="9"  text-anchor="middle" font-family="monospace">GEN</text>
+      <text x="150" y="101" fill="#e0e0e0" font-size="9" text-anchor="middle" font-family="monospace">1240 MW</text>
+
+      <!-- Substation: SS-Beta -->
+      <rect x="260" y="55" width="80" height="50" rx="6" fill="#0a2040" stroke="#4fc3f7" stroke-width="2"/>
+      <text x="300" y="76" fill="#4fc3f7" font-size="10" text-anchor="middle" font-family="monospace">SS-BETA</text>
+      <text x="300" y="90" fill="#4fc3f7" font-size="9"  text-anchor="middle" font-family="monospace">SUB</text>
+      <text x="300" y="101" fill="#e0e0e0" font-size="9" text-anchor="middle" font-family="monospace">330 kV</text>
+
+      <!-- Warning node: SS-Gamma (fault link) -->
+      <rect x="410" y="35" width="80" height="50" rx="6" fill="#2a1a00" stroke="#ffaa00" stroke-width="2"/>
+      <text x="450" y="56" fill="#ffaa00" font-size="10" text-anchor="middle" font-family="monospace">SS-GAMMA</text>
+      <text x="450" y="70" fill="#ffaa00" font-size="9"  text-anchor="middle" font-family="monospace">⚠ WARN</text>
+      <text x="450" y="81" fill="#e0e0e0" font-size="9"  text-anchor="middle" font-family="monospace">220 kV</text>
+
+      <!-- Fault/islanded node: SS-Delta -->
+      <rect x="410" y="105" width="80" height="50" rx="6" fill="#2a0a0a" stroke="#ff4444" stroke-width="2"/>
+      <text x="450" y="126" fill="#ff4444" font-size="10" text-anchor="middle" font-family="monospace">SS-DELTA</text>
+      <text x="450" y="140" fill="#ff4444" font-size="9"  text-anchor="middle" font-family="monospace">ISLANDED</text>
+      <text x="450" y="151" fill="#e0e0e0" font-size="9"  text-anchor="middle" font-family="monospace">CB-447 OPEN</text>
+
+      <!-- Substation: SS-Epsilon -->
+      <rect x="560" y="55" width="80" height="50" rx="6" fill="#0a2040" stroke="#4fc3f7" stroke-width="2"/>
+      <text x="600" y="76" fill="#4fc3f7" font-size="10" text-anchor="middle" font-family="monospace">SS-EPSILON</text>
+      <text x="600" y="90" fill="#4fc3f7" font-size="9"  text-anchor="middle" font-family="monospace">SUB</text>
+      <text x="600" y="101" fill="#e0e0e0" font-size="9" text-anchor="middle" font-family="monospace">132 kV</text>
+
+      <!-- Generation node: SS-Zeta (green) -->
+      <rect x="710" y="55" width="80" height="50" rx="6" fill="#0d3d2e" stroke="#00ff88" stroke-width="2"/>
+      <text x="750" y="76" fill="#00ff88" font-size="10" text-anchor="middle" font-family="monospace">SS-ZETA</text>
+      <text x="750" y="90" fill="#00ff88" font-size="9"  text-anchor="middle" font-family="monospace">GEN+DER</text>
+      <text x="750" y="101" fill="#e0e0e0" font-size="9" text-anchor="middle" font-family="monospace">890 MW</text>
+
+      <!-- Load buses -->
+      <circle cx="150" cy="180" r="12" fill="#0a2040" stroke="#4fc3f7" stroke-width="1.5"/>
+      <text x="150" y="184" fill="#4fc3f7" font-size="8" text-anchor="middle" font-family="monospace">L1</text>
+      <text x="150" y="200" fill="#90a4ae" font-size="8" text-anchor="middle" font-family="monospace">480 MW</text>
+
+      <circle cx="300" cy="180" r="12" fill="#0a2040" stroke="#4fc3f7" stroke-width="1.5"/>
+      <text x="300" y="184" fill="#4fc3f7" font-size="8" text-anchor="middle" font-family="monospace">L2</text>
+      <text x="300" y="200" fill="#90a4ae" font-size="8" text-anchor="middle" font-family="monospace">620 MW</text>
+
+      <circle cx="450" cy="180" r="12" fill="#0a2040" stroke="#4fc3f7" stroke-width="1.5"/>
+      <text x="450" y="184" fill="#4fc3f7" font-size="8" text-anchor="middle" font-family="monospace">L3</text>
+      <text x="450" y="200" fill="#90a4ae" font-size="8" text-anchor="middle" font-family="monospace">710 MW</text>
+
+      <circle cx="600" cy="180" r="12" fill="#0a2040" stroke="#4fc3f7" stroke-width="1.5"/>
+      <text x="600" y="184" fill="#4fc3f7" font-size="8" text-anchor="middle" font-family="monospace">L4</text>
+      <text x="600" y="200" fill="#90a4ae" font-size="8" text-anchor="middle" font-family="monospace">540 MW</text>
+
+      <!-- Legend -->
+      <rect x="800" y="30"  width="12" height="12" rx="2" fill="#0d3d2e" stroke="#00ff88" stroke-width="1.5"/>
+      <text x="818" y="41"  fill="#90a4ae" font-size="9" font-family="monospace">Generation</text>
+      <rect x="800" y="52"  width="12" height="12" rx="2" fill="#0a2040" stroke="#4fc3f7" stroke-width="1.5"/>
+      <text x="818" y="63"  fill="#90a4ae" font-size="9" font-family="monospace">Substation</text>
+      <rect x="800" y="74"  width="12" height="12" rx="2" fill="#2a1a00" stroke="#ffaa00" stroke-width="1.5"/>
+      <text x="818" y="85"  fill="#90a4ae" font-size="9" font-family="monospace">Warning</text>
+      <rect x="800" y="96"  width="12" height="12" rx="2" fill="#2a0a0a" stroke="#ff4444" stroke-width="1.5"/>
+      <text x="818" y="107" fill="#90a4ae" font-size="9" font-family="monospace">Fault/Islanded</text>
+      <line x1="800" y1="125" x2="812" y2="125" stroke="#0f3460" stroke-width="3"/>
+      <text x="818" y="129" fill="#90a4ae" font-size="9" font-family="monospace">Line (normal)</text>
+      <line x1="800" y1="145" x2="812" y2="145" stroke="#ffaa00" stroke-width="3" stroke-dasharray="4,2"/>
+      <text x="818" y="149" fill="#90a4ae" font-size="9" font-family="monospace">Line (overload)</text>
+    </svg>
+  </div>
+
+  <!-- DER Fleet table -->
+  <div class="panel der-panel">
+    <div class="panel-title">DER Fleet — Distributed Energy Resources</div>
+    <table id="der-table">
+      <thead>
+        <tr>
+          <th>Asset ID</th>
+          <th>Type</th>
+          <th>Location</th>
+          <th>Capacity MW</th>
+          <th>Output MW</th>
+          <th>CF %</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>WF-01</td><td>Wind</td><td>SS-Zeta North</td>
+          <td>150</td><td id="der-wf01">127</td><td id="der-wf01-cf">85</td>
+          <td><span class="badge badge-ok">ONLINE</span></td>
+        </tr>
+        <tr>
+          <td>WF-02</td><td>Wind</td><td>SS-Alpha East</td>
+          <td>120</td><td id="der-wf02">98</td><td id="der-wf02-cf">82</td>
+          <td><span class="badge badge-ok">ONLINE</span></td>
+        </tr>
+        <tr>
+          <td>WF-03</td><td>Wind</td><td>SS-Beta Coast</td>
+          <td>80</td><td id="der-wf03">61</td><td id="der-wf03-cf">76</td>
+          <td><span class="badge badge-ok">RESTORED</span></td>
+        </tr>
+        <tr>
+          <td>PV-01</td><td>Solar</td><td>SS-Epsilon</td>
+          <td>200</td><td id="der-pv01">142</td><td id="der-pv01-cf">71</td>
+          <td><span class="badge badge-ok">ONLINE</span></td>
+        </tr>
+        <tr>
+          <td>PV-02</td><td>Solar</td><td>SS-Gamma</td>
+          <td>100</td><td id="der-pv02">67</td><td id="der-pv02-cf">67</td>
+          <td><span class="badge badge-warn">CURTAILED</span></td>
+        </tr>
+        <tr>
+          <td>BESS-01</td><td>Battery</td><td>SS-Delta</td>
+          <td>50</td><td id="der-bess01">0</td><td>—</td>
+          <td><span class="badge badge-fault">ISLANDED</span></td>
+        </tr>
+        <tr>
+          <td>BESS-02</td><td>Battery</td><td>SS-Alpha</td>
+          <td>50</td><td id="der-bess02">18</td><td>—</td>
+          <td><span class="badge badge-standby">STANDBY</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Interchange schedule -->
+  <div class="panel interchange-panel">
+    <div class="panel-title">Interchange Schedule</div>
+    <div class="ichange-row">
+      <div>
+        <div style="color:var(--accent)">VIC &#8594; NSW</div>
+        <div style="color:var(--subtext);font-size:10px">Interconnector A</div>
+      </div>
+      <div style="text-align:right">
+        <div id="ic-1-actual">+420 MW</div>
+        <div class="ichange-delta pos" id="ic-1-sched">Sched +400 MW</div>
+      </div>
+    </div>
+    <div class="ichange-row">
+      <div>
+        <div style="color:var(--accent)">SA &#8594; VIC</div>
+        <div style="color:var(--subtext);font-size:10px">Interconnector B</div>
+      </div>
+      <div style="text-align:right">
+        <div id="ic-2-actual">+180 MW</div>
+        <div class="ichange-delta pos" id="ic-2-sched">Sched +200 MW</div>
+      </div>
+    </div>
+    <div class="ichange-row">
+      <div>
+        <div style="color:var(--accent)">QLD &#8594; NSW</div>
+        <div style="color:var(--subtext);font-size:10px">Interconnector C</div>
+      </div>
+      <div style="text-align:right">
+        <div id="ic-3-actual">&#8722;95 MW</div>
+        <div class="ichange-delta neg" id="ic-3-sched">Sched &#8722;80 MW</div>
+      </div>
+    </div>
+    <div class="ichange-row">
+      <div>
+        <div style="color:var(--accent)">TAS &#8594; VIC</div>
+        <div style="color:var(--subtext);font-size:10px">Basslink DC</div>
+      </div>
+      <div style="text-align:right">
+        <div id="ic-4-actual">+240 MW</div>
+        <div class="ichange-delta pos" id="ic-4-sched">Sched +250 MW</div>
+      </div>
+    </div>
+    <div class="ichange-row">
+      <div>
+        <div style="color:var(--accent)">NSW &#8594; ACT</div>
+        <div style="color:var(--subtext);font-size:10px">Interconnector D</div>
+      </div>
+      <div style="text-align:right">
+        <div id="ic-5-actual">&#8722;55 MW</div>
+        <div class="ichange-delta neg" id="ic-5-sched">Sched &#8722;60 MW</div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ── Helpers ─────────────────────────────────────────────────────────────────
+const jitter = (base, pct) => +(base + (Math.random() - 0.5) * 2 * base * pct).toFixed(1);
+const clamp  = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const $ = id => document.getElementById(id);
+
+// ── Clock ────────────────────────────────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  $('clock').textContent = now.toLocaleTimeString('en-AU', {
+    timeZone: 'Australia/Sydney', hour12: false,
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  }) + ' AEST\n' + now.toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney' });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Chart.js ─────────────────────────────────────────────────────────────────
+const MAX_POINTS = 30;
+const loadData   = Array.from({length: MAX_POINTS}, () => jitter(2847, .015));
+const genData    = Array.from({length: MAX_POINTS}, () => jitter(2914, .015));
+const labels     = Array.from({length: MAX_POINTS}, (_, i) => '');
+
+const ctx = document.getElementById('chart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [
+      {
+        label: 'Load MW',
+        data: loadData,
+        borderColor: '#ff4444',
+        backgroundColor: 'rgba(255,68,68,.08)',
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: true,
+        tension: 0.4
+      },
+      {
+        label: 'Generation MW',
+        data: genData,
+        borderColor: '#00ff88',
+        backgroundColor: 'rgba(0,255,136,.06)',
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: true,
+        tension: 0.4
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      x: { display: false },
+      y: {
+        min: 2600, max: 3200,
+        grid: { color: 'rgba(15,52,96,.5)' },
+        ticks: { color: '#90a4ae', font: { size: 10 } }
+      }
+    },
+    plugins: {
+      legend: { labels: { color: '#90a4ae', font: { size: 11 }, boxWidth: 12 } }
+    }
+  }
+});
+
+// ── Frequency gauge ──────────────────────────────────────────────────────────
+// Arc: 0° = -90°+0° left, 180° = right. Using stroke-dashoffset on 251px arc.
+function updateGauge(freq) {
+  const deviation = freq - 50.0;
+  const pct = clamp((deviation + 0.3) / 0.6, 0, 1); // map [-0.3..+0.3] → [0..1]
+  const arcLen   = 251;
+  const offset   = arcLen * (1 - pct);
+  const rotation = (pct - 0.5) * 160; // -80..+80 degrees
+
+  const arc    = document.getElementById('gauge-arc');
+  const needle = document.getElementById('gauge-needle');
+  arc.style.strokeDashoffset = offset;
+  needle.style.transform = `rotate(${rotation}deg)`;
+
+  const absdev = Math.abs(deviation);
+  let color, status;
+  if (absdev < 0.05)      { color = '#00ff88'; status = '● NOMINAL'; }
+  else if (absdev < 0.2)  { color = '#ffaa00'; status = '▲ DEVIATION'; }
+  else                    { color = '#ff4444'; status = '■ ALERT'; }
+
+  arc.style.stroke = color;
+  $('freq-value').textContent = freq.toFixed(2);
+  $('freq-status').textContent = status;
+  $('freq-status').style.color = color;
+}
+
+// ── Real-time tick ───────────────────────────────────────────────────────────
+let freq = 50.0;
+
+function tick() {
+  // Frequency walk
+  freq += (Math.random() - 0.5) * 0.04;
+  freq = clamp(+freq.toFixed(3), 49.7, 50.3);
+  updateGauge(freq);
+
+  // KPIs
+  const load    = Math.round(jitter(2847, .012));
+  const gen     = Math.round(jitter(2914, .012));
+  const reserve = Math.round(jitter(387,  .05));
+  const der     = Math.round(jitter(312,  .03));
+  $('kpi-load').textContent    = load.toLocaleString();
+  $('kpi-gen').textContent     = gen.toLocaleString();
+  $('kpi-reserve').textContent = reserve.toLocaleString();
+  $('kpi-der').textContent     = der.toLocaleString();
+
+  // Chart rolling update
+  loadData.shift(); loadData.push(load);
+  genData.shift();  genData.push(gen);
+  chart.data.datasets[0].data = [...loadData];
+  chart.data.datasets[1].data = [...genData];
+  chart.update('none');
+
+  // DER table
+  const wf01 = Math.round(jitter(127, .04));
+  const wf02 = Math.round(jitter(98,  .04));
+  const wf03 = Math.round(jitter(61,  .05));
+  const pv01 = Math.round(jitter(142, .03));
+  const pv02 = Math.round(jitter(67,  .04));
+  const bess2= Math.round(jitter(18,  .08));
+  $('der-wf01').textContent    = wf01;
+  $('der-wf02').textContent    = wf02;
+  $('der-wf03').textContent    = wf03;
+  $('der-pv01').textContent    = pv01;
+  $('der-pv02').textContent    = pv02;
+  $('der-bess01').textContent  = 0;
+  $('der-bess02').textContent  = bess2;
+  $('der-wf01-cf').textContent = Math.round(wf01/150*100);
+  $('der-wf02-cf').textContent = Math.round(wf02/120*100);
+  $('der-wf03-cf').textContent = Math.round(wf03/80*100);
+  $('der-pv01-cf').textContent = Math.round(pv01/200*100);
+  $('der-pv02-cf').textContent = Math.round(pv02/100*100);
+
+  // Interchange
+  const ic1 = Math.round(jitter(420, .03));
+  const ic2 = Math.round(jitter(180, .04));
+  const ic3 = Math.round(jitter(-95, .04));
+  const ic4 = Math.round(jitter(240, .03));
+  const ic5 = Math.round(jitter(-55, .05));
+  $('ic-1-actual').textContent = (ic1>0?'+':'')+ic1+' MW';
+  $('ic-2-actual').textContent = (ic2>0?'+':'')+ic2+' MW';
+  $('ic-3-actual').textContent = (ic3>0?'+':'')+ic3+' MW';
+  $('ic-4-actual').textContent = (ic4>0?'+':'')+ic4+' MW';
+  $('ic-5-actual').textContent = (ic5>0?'+':'')+ic5+' MW';
+
+  // Alarm count
+  $('alarm-count').textContent = '(6)';
+}
+
+// Initial gauge render
+updateGauge(50.02);
+
+setInterval(tick, 2000);
+tick();
+</script>
+</body>
+</html>
